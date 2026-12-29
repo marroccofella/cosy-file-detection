@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="Identify and search possible Cosy worker outputs in a local folder.">
+  <title>Cosy File Detection</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="search.js"></script>
+  <script defer src="site.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <nav class="masthead" aria-label="Project links">
+      <span class="brand"><span class="signal" aria-hidden="true"></span> Cosy File Detection</span>
+      <a href="https://42.uk/" class="network">◆ 42.uk</a>
+    </nav>
+
+    <header class="hero">
+      <div>
+        <p class="kicker">Promptus output inspector</p>
+        <h1>Find Cosy worker<br class="wide"> outputs.</h1>
+        <p class="intro">Search a ComfyUI output folder and see which media filenames point to Cosy worker activity. Your files stay on this device.</p>
+        <div class="actions">
+          <button type="button" id="choose" class="primary">Choose output folder <span aria-hidden="true">↗</span></button>
+          <button type="button" id="sample">Load demo</button>
+          <input id="folder" type="file" webkitdirectory multiple hidden>
+        </div>
+        <p id="scan-status" class="scan-status" role="status">Choose a folder or try the synthetic demo.</p>
+      </div>
+      <div class="signal-plot" aria-hidden="true"><i></i><i></i><i></i><i></i><span>cosy_<b>…</b></span></div>
+    </header>
+
+    <section class="inspection" aria-label="File results">
+      <div class="metrics">
+        <div><span>Media found</span><strong id="media-count">0</strong></div>
+        <div><span>Cosy candidates</span><strong id="cosy-count">0</strong></div>
+        <div><span>Candidate file size</span><strong id="cosy-size">0 B</strong></div>
+      </div>
+      <div class="workarea">
+        <div class="workhead">
+          <h2>File inventory</h2>
+          <span id="match-count" role="status">0 matches</span>
+        </div>
+        <div class="toolbar">
+          <label class="search">Search files
+            <input id="search" type="search" placeholder="Filename, folder, ext:png, date:2025…" autocomplete="off" spellcheck="false" aria-describedby="search-help">
+          </label>
+          <label>Evidence<select id="evidence">
+            <option value="all">All evidence</option><option value="cosy">Cosy candidates</option><option value="queue">Queue-style name</option><option value="prefix">Prefix only</option><option value="other">Other media</option>
+          </select></label>
+          <label>Media<select id="kind">
+            <option value="all">All media</option><option value="image">Images</option><option value="video">Video</option><option value="audio">Audio</option>
+          </select></label>
+          <label>Sort<select id="sort">
+            <option value="recent">Newest first</option><option value="name">Name</option><option value="size">Largest first</option>
+          </select></label>
+        </div>
+        <p id="search-help" class="hint">Combine terms. Use quotes for phrases or try <code>ext:png</code>, <code>type:image</code>, or <code>date:2025-01</code>.</p>
+        <div id="empty" class="empty">Choose a folder to start scanning.</div>
+        <div class="file-table" id="file-table" hidden>
+          <table aria-label="Matching files">
+            <thead><tr><th scope="col">File</th><th scope="col">Evidence</th><th scope="col">Modified</th><th scope="col">Size</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="pager" id="pager" hidden>
+          <button id="prev" type="button">Previous</button><span id="page"></span><button id="next" type="button">Next</button>
+        </div>
+      </div>
+      <p class="scope">A Cosy filename is a lead. Confirm the requesting account, upload, or delivery against authorized records.</p>
+    </section>
+    <footer class="bottom"><a href="https://www.promptus.ai/">Promptus.ai</a><a href="https://42.uk/">42.uk</a><a href="https://github.com/marroccofella/cosy-file-detection">Source · MIT</a></footer>
+  </main>
+</body>
+</html>
+

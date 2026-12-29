@@ -1,0 +1,30 @@
+:root {
+    color-scheme: dark;
+    --bg: #080d10;
+    --panel: #10181d;
+    --soft: #0b1318;
+    --text: #ecf8f7;
+    --muted: #a3b7bc;
+    --line: #293b42;
+    --accent: #5ff2b8;
+    --accent-bg: #143d34;
+    --violet: #a6a4ff;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --sans: "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--bg); font: 14px/1.5 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+input, select, button {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--soft);
+    padding: .58rem .8rem;
+}
+button { cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+

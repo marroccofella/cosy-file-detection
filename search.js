@@ -1,0 +1,63 @@
+"use strict";
+
+const CosySearch = (() => {
+    const normalize = value => String(value ?? "").normalize("NFKC").toLowerCase();
+    const mediaKinds = {
+        image: "png jpg jpeg webp gif bmp avif tif tiff svg",
+        video: "mp4 m4v mov webm mkv avi",
+        audio: "wav mp3 flac ogg m4a aac opus",
+    };
+    const extensions = new Map(Object.entries(mediaKinds).flatMap(([kind, list]) =>
+        list.split(" ").map(extension => [extension, kind])
+    ));
+    const extensionOf = name => normalize(name).match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+
+    function compile(query) {
+        const tokens = normalize(query).match(/(?:[^\s"]|"[^"]*(?:"|$))+/g) ?? [];
+        const terms = tokens.map(token => {
+            const field = token.match(/^(ext|type|date):/);
+            return {
+                field: field?.[1],
+                value: (field ? token.slice(field[0].length) : token).replaceAll('"', "").trim(),
+            };
+        }).filter(term => term.value);
+
+        if (!terms.length) return () => true;
+        return item => {
+            const extension = item.extension ?? extensionOf(item.name);
+            const kind = item.mime?.split("/")[0] ?? item.kind ?? extensions.get(extension);
+            const date = item.date?.slice(0, 10) ?? "";
+            const text = normalize([item.name, item.path, date, kind, extension].filter(Boolean).join(" "));
+            return terms.every(({ field, value }) => {
+                switch (field) {
+                    case "ext": return extension === value.replace(/^\./, "");
+                    case "type": return kind === value;
+                    case "date": return date.startsWith(value);
+                    default: return text.includes(value);
+                }
+            });
+        };
+    }
+
+    function detect(file) {
+        const extension = extensionOf(file.name);
+        const kind = extensions.get(extension);
+        if (!kind) return null;
+        const filename = normalize(file.name);
+        const candidate = filename.startsWith("cosy_");
+        const queueName = candidate && /^cosy_(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_\d+_\d+_?\./.test(filename);
+        return {
+            name: file.name,
+            path: file.webkitRelativePath || file.name,
+            size: file.size,
+            date: new Date(file.lastModified).toISOString().slice(0, 10),
+            kind,
+            extension,
+            evidence: queueName ? "queue" : candidate ? "prefix" : "other",
+        };
+    }
+
+    return { compile, detect };
+})();
+if (typeof module !== "undefined") module.exports = CosySearch;
+
