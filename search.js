@@ -46,11 +46,16 @@ const CosySearch = (() => {
         const filename = normalize(file.name);
         const candidate = filename.startsWith("cosy_");
         const queueName = candidate && /^cosy_(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_\d+_\d+_?\./.test(filename);
+        const stamp = new Date(file.lastModified);
+        const modified = stamp.getTime();
+        const validDate = Number.isFinite(modified);
+        const twoDigits = number => String(number).padStart(2, "0");
         return {
             name: file.name,
             path: file.webkitRelativePath || file.name,
             size: file.size,
-            date: new Date(file.lastModified).toISOString().slice(0, 10),
+            date: validDate ? [String(stamp.getFullYear()).padStart(4, "0"), twoDigits(stamp.getMonth() + 1), twoDigits(stamp.getDate())].join("-") : "",
+            modified: validDate ? modified : null,
             kind,
             extension,
             evidence: queueName ? "queue" : candidate ? "prefix" : "other",

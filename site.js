@@ -56,7 +56,7 @@ function paint() {
         const evidence = row.insertCell();
         evidence.textContent = labels[item.evidence];
         evidence.dataset.candidate = String(item.evidence !== "other");
-        row.insertCell().textContent = item.date;
+        row.insertCell().textContent = item.date || "—";
         row.insertCell().textContent = byteLabel(item.size);
     }
     el("rows").replaceChildren(result);
@@ -71,7 +71,7 @@ function filter() {
         && (kind === "all" || item.kind === kind)
         && (evidence === "all" || evidence === item.evidence || (evidence === "cosy" && item.evidence !== "other")));
     const sorts = {
-        recent: (a, b) => b.date.localeCompare(a.date),
+        recent: (a, b) => (b.modified ?? -Infinity) - (a.modified ?? -Infinity),
         name: (a, b) => nameOrder.compare(a.name, b.name),
         size: (a, b) => b.size - a.size,
     };
@@ -127,7 +127,7 @@ el("folder").addEventListener("change", event => {
 el("sample").addEventListener("click", () => {
     operation++;
     show(demo.map(([name, folder, size, date]) => CosySearch.detect({
-        name, size, webkitRelativePath: folder + "/" + name, lastModified: Date.parse(date),
+        name, size, webkitRelativePath: folder + "/" + name, lastModified: Date.parse(date + "T12:00:00"),
     })), "Synthetic demo · 6 files.");
 });
 el("search").addEventListener("input", () => {
