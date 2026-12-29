@@ -3,8 +3,9 @@
 const el = id => document.getElementById(id);
 const chunkSize = 500;
 const pageSize = 35;
-const labels = { queue: "Queue-style name", prefix: "Cosy prefix", other: "Other media" };
+const labels = { input: "Input-style name", queue: "Queue-style name", prefix: "Cosy prefix", other: "Other media" };
 const demo = [
+    ["cosy_abcdef0123456789abcdef0123456789_4_file", "ComfyUI/input", 732945, "2025-01-21"],
     ["cosy_0123456789abcdef0123456789abcdef_1_00001_.png", "ComfyUI-output", 840512, "2025-01-18"],
     ["cosy_01234567-89ab-cdef-0123-456789abcdef_2_00007_.mp4", "ComfyUI-output/video", 4063400, "2025-01-19"],
     ["cosy_worker_demo.flac", "ComfyUI-output/audio", 3982000, "2025-01-20"],
@@ -18,6 +19,7 @@ let matches = [];
 let page = 1;
 let operation = 0;
 let hasInput = false;
+let scanning = false;
 let searchDelay;
 
 function byteLabel(value) {
@@ -34,9 +36,10 @@ function paint() {
     const pages = Math.max(1, Math.ceil(matches.length / pageSize));
     page = Math.min(page, pages);
     const visible = matches.slice((page - 1) * pageSize, page * pageSize);
-    el("match-count").textContent = matches.length.toLocaleString() + (matches.length === 1 ? " match" : " matches");
+    el("match-count").textContent = matches.length.toLocaleString() + (matches.length === 1 ? " match" : " matches")
+        + " · " + byteLabel(matches.reduce((sum, row) => sum + row.size, 0));
     el("empty").hidden = visible.length > 0;
-    el("empty").textContent = hasInput ? "No media matches the current filters." : "Choose a folder to start scanning.";
+    el("empty").textContent = scanning ? "Scanning…" : hasInput ? "No files match the current filters." : "Choose a folder to start scanning.";
     el("file-table").hidden = !visible.length;
     el("pager").hidden = pages === 1;
     el("page").textContent = page + " of " + pages;
@@ -54,7 +57,13 @@ function paint() {
             path.textContent = item.path;
         }
         const evidence = row.insertCell();
-        evidence.textContent = labels[item.evidence];
+        evidence.textContent = item.worker ? (item.referenced ? "Log reference" : "Name only") : labels[item.evidence];
+        if (item.worker) {
+            const state = evidence.appendChild(document.createElement("small"));
+            state.className = "file-path";
+            state.textContent = (item.marked ? "100% marker · " : "") + (item.reason || "Review required");
+        }
+        if (item.id) window.workerCheckbox(item, title);
         evidence.dataset.candidate = String(item.evidence !== "other");
         row.insertCell().textContent = item.date || "—";
         row.insertCell().textContent = byteLabel(item.size);
@@ -64,12 +73,16 @@ function paint() {
 
 function filter() {
     clearTimeout(searchDelay);
+    if (typeof window !== "undefined") window.clearWorkerSelection?.();
     const wanted = CosySearch.compile(el("search").value);
     const evidence = el("evidence").value;
     const kind = el("kind").value;
+    const since = el("since").value;
     matches = items.filter(item => wanted(item)
+        && (!since || item.date >= since)
         && (kind === "all" || item.kind === kind)
-        && (evidence === "all" || evidence === item.evidence || (evidence === "cosy" && item.evidence !== "other")));
+        && (evidence === "all" || evidence === item.evidence || (evidence === "cosy" && item.evidence !== "other")
+            || (evidence === "linked" && item.referenced) || (evidence === "unlinked" && item.worker && !item.referenced)));
     const sorts = {
         recent: (a, b) => (b.modified ?? -Infinity) - (a.modified ?? -Infinity),
         name: (a, b) => nameOrder.compare(a.name, b.name),
@@ -80,9 +93,16 @@ function filter() {
     paint();
 }
 
+function resetFilters() {
+    el("search").value = el("since").value = "";
+    el("evidence").value = el("kind").value = "all";
+    el("sort").value = "recent";
+}
+
 function show(inventory, message) {
     items = inventory;
     hasInput = true;
+    scanning = false;
     let count = 0;
     let bytes = 0;
     for (const item of items) {
@@ -93,13 +113,18 @@ function show(inventory, message) {
     el("media-count").textContent = items.length.toLocaleString();
     el("cosy-count").textContent = count.toLocaleString();
     el("cosy-size").textContent = byteLabel(bytes);
-    el("scan-status").textContent = message;
+    const inputs = items.filter(item => item.evidence === "input").length;
+    el("scan-status").textContent = message + " " + inputs.toLocaleString() + " input-style names.";
     filter();
 }
 
 async function scan(files) {
     const current = ++operation;
     const inventory = [];
+    resetFilters();
+    show([], "Scanning…");
+    scanning = true;
+    el("empty").textContent = "Scanning…";
     try {
         for (let position = 0; position < files.length; position += chunkSize) {
             const end = Math.min(position + chunkSize, files.length);
@@ -113,7 +138,7 @@ async function scan(files) {
         }
         show(inventory, "Folder scan complete · " + files.length.toLocaleString() + " files checked.");
     } catch {
-        if (current === operation) el("scan-status").textContent = "The folder could not be scanned. Choose it again to retry.";
+        if (current === operation) show([], "Scan failed. Choose the folder again to retry.");
     }
 }
 
@@ -126,15 +151,17 @@ el("folder").addEventListener("change", event => {
 });
 el("sample").addEventListener("click", () => {
     operation++;
+    resetFilters();
     show(demo.map(([name, folder, size, date]) => CosySearch.detect({
         name, size, webkitRelativePath: folder + "/" + name, lastModified: Date.parse(date + "T12:00:00"),
-    })), "Synthetic demo · 6 files.");
+    })), "Synthetic demo · " + demo.length + " files.");
 });
+el("reset").addEventListener("click", () => { resetFilters(); filter(); });
 el("search").addEventListener("input", () => {
     clearTimeout(searchDelay);
     searchDelay = setTimeout(filter, 100);
 });
-for (const id of ["evidence", "kind", "sort"]) el(id).addEventListener("change", filter);
+for (const id of ["evidence", "kind", "sort", "since"]) el(id).addEventListener("change", filter);
 el("prev").addEventListener("click", () => { page--; paint(); });
 el("next").addEventListener("click", () => { page++; paint(); });
 

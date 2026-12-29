@@ -41,11 +41,13 @@ const CosySearch = (() => {
 
     function detect(file) {
         const extension = extensionOf(file.name);
-        const kind = extensions.get(extension);
-        if (!kind) return null;
         const filename = normalize(file.name);
         const candidate = filename.startsWith("cosy_");
-        const queueName = candidate && /^cosy_(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_\d+_\d+_?\./.test(filename);
+        const tail = filename.match(/^cosy_(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_(\d+(?:_\d+_?|_image|_file)?)(?:\.[a-z0-9]+)?$/)?.[1];
+        const input = tail && /_(image|file)$/.test(tail);
+        const queue = tail && (!extension || /^\d+_\d+_?$/.test(tail));
+        const kind = extensions.get(extension) || (tail && !extension ? "unknown" : null);
+        if (!kind) return null;
         const stamp = new Date(file.lastModified);
         const modified = stamp.getTime();
         const validDate = Number.isFinite(modified);
@@ -58,7 +60,7 @@ const CosySearch = (() => {
             modified: validDate ? modified : null,
             kind,
             extension,
-            evidence: queueName ? "queue" : candidate ? "prefix" : "other",
+            evidence: input ? "input" : queue ? "queue" : candidate ? "prefix" : "other",
         };
     }
 

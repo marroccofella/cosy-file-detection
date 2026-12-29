@@ -56,7 +56,7 @@ h2 { font-size: 24px; }
 .metrics span, .workhead span, .scope, .hint { color: var(--muted); }
 .metrics strong { color: var(--accent); font: 700 clamp(20px,3vw,29px) var(--mono); }
 .workarea { padding: 16px; }
-.workhead { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 14px; }
+.workhead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 14px; }
 .workhead span { font: 13px var(--mono); white-space: nowrap; }
 .toolbar { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
 .toolbar label { display: grid; gap: 4px; flex: 1 1 115px; color: var(--muted); font-size: .86rem; }
@@ -66,6 +66,11 @@ h2 { font-size: 24px; }
 code { color: var(--accent); font-family: var(--mono); }
 .empty { padding: 24px 12px; border: 1px dashed var(--line); border-radius: 8px; text-align: center; color: var(--muted); }
 .file-table { overflow: auto; }
+#audit { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 15px; }
+#markers, #selection { color: var(--accent); }
+#download { color: var(--accent); align-self: center; }
+td input[type=checkbox] { margin-right: 10px; width: 18px; height: 18px; vertical-align: middle; }
+[hidden] { display: none !important; }
 table { border-collapse: collapse; width: 100%; text-align: left; }
 th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-size: .85rem; }

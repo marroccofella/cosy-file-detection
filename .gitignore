@@ -1,4 +1,6 @@
 .ensemble_reviews/
+__pycache__/
+*.pyc
 node_modules/
 .env*
 *.log
