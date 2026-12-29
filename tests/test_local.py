@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import shutil
+import subprocess
 import threading
 import time
 import unittest
@@ -113,6 +115,65 @@ class Audit(unittest.TestCase):
             self.assertEqual(self.tool.review(list(self.tool.targets)), dict(gone=2, unverified=0))
         self.assertEqual(list(self.path.parent.iterdir()), [other])
 
+    def test_gallery_isolation(self):
+        self.success()
+        archive = self.path.parent / "cosy_review_fixture"
+        archive.mkdir()
+        (archive / NAME).write_bytes(b"archive")
+        (self.root / "output" / "personal.png").write_bytes(b"local")
+        rows = self.tool.scan(gallery=True)["items"]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({self.tool.media(r["preview"]) for r in rows}, {b"archive", b"local", b"synthetic data"})
+        self.assertFalse(any("id" in r for r in rows if not r["cosy"] or r["kind"] == "archive"))
+        with self.assertRaises(ValueError):
+            self.tool.review([rows[0]["preview"]])
+
+    def test_preview_rejects_invalid_stale_and_replaced_files(self):
+        old = self.tool.scan(gallery=True)["items"][0]["preview"]
+        token = self.tool.scan(gallery=True)["items"][0]["preview"]
+        self.path.write_bytes(b"changed")
+        for key in [token, old, "../output/file", {}, None]:
+            with self.assertRaises(ValueError):
+                self.tool.media(key)
+        os.link(self.path, self.root / "other.png")
+        self.assertNotIn("preview", self.tool.scan(gallery=True)["items"][0])
+
+    def test_nested_names_cannot_target_top_level_files(self):
+        self.success()
+        folder = self.path.parent / "audio" / "session"
+        folder.mkdir(parents=True)
+        (folder / NAME).write_bytes(b"nested synthetic")
+        (folder / "preview.flac").touch()
+        rows = self.tool.scan(gallery=True)["items"]
+        nested = [r for r in rows if r["nested"]]
+        self.assertEqual(len(nested), 2)
+        self.assertFalse(any(r["referenced"] or "id" in r for r in nested))
+        self.assertEqual(self.tool.media(next(r["preview"] for r in nested if r["cosy"])), b"nested synthetic")
+
+    @unittest.skipUnless(shutil.which("node"), "Node needed for gallery test")
+    def test_gallery_navigation(self):
+        # Keyboard focus can leave a disabled dialog button at the end of a collection.
+        subprocess.run(["node", "-e", """
+            const assert = require("node:assert/strict");
+            const nodes = new Map();
+            global.el = id => {
+                if (!nodes.has(id)) nodes.set(id, {children: [], setAttribute(){}, replaceChildren(){},
+                    addEventListener(k,fn){this["on"+k]=fn}, showModal(){this.open=true}});
+                return nodes.get(id);
+            };
+            global.document = el("document");
+            global.window = {};
+            global.ResizeObserver = class {observe(){}};
+            global.byteLabel = String;
+            global.labels = {};
+            global.matches = [{name:"a"}, {name:"b"}];
+            require("./gallery.js");
+            el("forward").onclick();
+            assert.equal(el("viewer-title").textContent,"b");
+            document.onkeydown({target:{},key:"ArrowLeft"});
+            assert.equal(el("viewer-title").textContent,"a");
+        """], check=True, cwd=Path(__file__).resolve().parent.parent)
+
     def test_loopback(self):
         with Local(self.tool) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -134,6 +195,11 @@ class Audit(unittest.TestCase):
                 self.assertEqual(request("GET", url, host="other")[0], 404)
                 self.assertEqual(request("POST", url+"scan", "https://example.org", "{}")[0], 403)
                 self.assertEqual(request("POST", url+"scan", origin, "{}")[0], 200)
+                row = json.loads(request("POST", url+"gallery", origin, "{}")[1])["items"][0]
+                key = json.dumps(row["preview"])
+                self.assertEqual(request("GET", url+"preview")[0], 404)
+                self.assertEqual(request("POST", url+"preview", "https://example.org", key)[0], 403)
+                self.assertEqual(request("POST", url+"preview", origin, key), (200, b"synthetic data"))
                 self.assertEqual(request("POST", url+"review", origin, '["../target"]')[0], 400)
             finally:
                 server.shutdown()

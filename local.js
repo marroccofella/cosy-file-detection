@@ -4,9 +4,16 @@ const chosen = new Map();
 let busy = false;
 for (const id of ["choose", "sample", "download"]) el(id).hidden = true;
 el("audit").hidden = false;
-document.querySelector(".intro").textContent = "Inspect this installation’s top-level cosy_ inputs and outputs. Compare filenames with recent CWorker logs without opening media.";
+document.body.classList.add("local");
+document.querySelector(".intro").textContent = "Worker files, review archives and local media · previews stay on this PC.";
 el("evidence").add(new Option("Log reference", "linked"));
 el("evidence").add(new Option("Name only", "unlinked"));
+el("evidence").add(new Option("Error or interruption", "error"));
+el("evidence").add(new Option("Eligible for review", "eligible"));
+el("clear").onclick = () => {
+    window.clearWorkerSelection();
+    for (const box of el("canvas").querySelectorAll("input:checked")) box.checked = false;
+};
 
 function selection() {
     el("review").disabled = busy || !chosen.size || chosen.size > 12;
@@ -49,17 +56,19 @@ async function refresh(ids = []) {
                 el("result").textContent = "Review expired or result unavailable. Verify by rescanning.";
             }
         }
-        const data = await post("scan", {});
+        const data = await post("gallery", {});
         const a = data.audit;
         el("markers").textContent = a.starts + " starts · " + a.completedMarkers + " marked 100% · " + a.errors +
             " error/interruption segments · " + a.mixed + " with both · " + data.checked + " logs read · " + data.skipped + " skipped";
-        el("review").hidden = el("selection").hidden = !data.enabled;
+        el("selection-bar").hidden = !data.enabled;
         el("policy").textContent = data.enabled ?
             "Only supported, log-referenced outputs older than 24 hours can be selected. Changing filters clears selection. Stop the worker and verify ownership and storage independently. Permanent removal bypasses the Recycle Bin and cannot guarantee erasure." :
             "Read-only. Windows cleanup requires a separate launch in cleanup mode.";
         const rows = data.items.map(row => {
-            const file = CosySearch.detect({name: row.name, size: row.size, lastModified: Date.parse(row.date), webkitRelativePath: row.kind});
-            return file && {...file, worker: true, referenced: row.referenced, id: row.id};
+            const file = CosySearch.detect({name: row.name, size: row.size, lastModified: Date.parse(row.date), webkitRelativePath: row.folder});
+            return file && {...file, worker: row.cosy, referenced: row.referenced, id: row.id, preview: row.preview,
+                group: row.kind === "archive" ? "archive" : row.cosy ? row.kind : "other",
+                marked: row.marked, error: row.error, reason: row.reason};
         }).filter(Boolean);
         show(rows, (data.missing.length ? "Missing " + data.missing.join(", ") + " · " : "") +
             data.errors + " folder/file errors · " + (data.items.length - rows.length) + " unsupported · " +

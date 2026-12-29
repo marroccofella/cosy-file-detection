@@ -1,6 +1,14 @@
 # ◆ Cosy File Detection
 
-Version 2.0 combines the folder scanner with a local delivery audit and an optional Windows cleanup tool. No sign-in, production database, analytics or network API is needed.
+Version 2.1 combines the media gallery, folder scanner, local delivery audit and optional Windows cleanup in one workspace. No sign-in, production database, analytics or external API is needed.
+
+## Media gallery
+
+Switch between Gallery and List, then choose View all or Page by page. The gallery loads nearby rows only. Select a thumbnail to inspect a picture, play supported video or audio, or step through filtered results with the arrow keys. Escape closes the viewer. Hide thumbnails when sharing a screen. Filenames remain visible.
+
+The local app groups supported files in the active ComfyUI input and output directories, including subfolders and review archives named `cosy_review_*`. It loads nearby image thumbnails without selecting a file. Subfolders, review archives and Non-Cosy are browse-only. Only top-level worker files are matched to logs. File names and local log evidence cannot prove ownership. Review only material you have permission to access.
+
+Previews read local media on demand. No thumbnail files are written by the app. Supported raster thumbnails up to 32 MiB load automatically. Full previews are limited to 128 MiB and depend on browser codecs. SVG and linked files have no local preview. Browser and operating system caches are outside the app's control.
 
 [Open the browser app](https://marroccofella.github.io/cosy-file-detection/) · [MIT license](LICENSE)
 
@@ -21,7 +29,7 @@ The audit resolves the specified installation and log roots before scanning. Fol
 3. Filter by evidence, type or local modification date. Try a path fragment, a quoted phrase, `ext:png`, `type:video`, or `date:2025-01`. **Input-style name** includes queue IDs followed by a numbered `_file` or `_image` suffix.
 4. After authorized cleanup, choose the same folder again and check remaining candidates. A zero count only covers supported names in the selected folder. Check logs, caches, history, thumbnails and other installations separately.
 
-**Load demo** shows seven synthetic entries. The scanner reads names, relative paths, sizes, and modification dates. It performs no uploads, reads no media contents, and offers no deletion controls. The page has no analytics or third-party runtime dependencies.
+**Load demo** shows seven synthetic entries. The scanner reads names, relative paths, sizes, and modification dates. It performs no uploads, previews selected media locally, and offers no deletion controls. The page has no analytics or third-party runtime dependencies.
 
 A filename beginning with `cosy_` marks a candidate. Queue-style names also contain an identifier and numbered suffix. Names alone cannot establish job ownership, delivery, or billing.
 

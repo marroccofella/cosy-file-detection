@@ -86,37 +86,56 @@ def bounded_lines(path, remaining):
             yield raw
 
 
-def live_inventory(output, log_folder=None):
+MEDIA = set("png jpg jpeg webp gif bmp avif tif tiff mp4 m4v mov webm mkv avi wav mp3 flac ogg m4a aac opus".split())
+
+
+def live_inventory(output, log_folder=None, gallery=False, previews=None):
     logs = log_folder or Path(os.environ["APPDATA"]) / "promptusai/logs/servers"
     with scan_lock:
         references, checked, skipped, totals = log_names(logs)
         rows = []
         errors = 0
         missing = []
-        for kind, folder in (("output", output), ("input", output.parent / "input")):
+        folders = [("output", output), ("input", output.parent / "input")]
+        # Expand only real subdirectories of the selected roots. A nested
+        # output may share a basename with a top-level file. Never conflate them.
+        for kind, folder in folders:
             try:
                 try:
-                    folder.lstat()
+                    base = folder.lstat()
                 except FileNotFoundError:
                     missing.append(kind)
                     continue
-                if folder.resolve() != folder:
+                if not stat.S_ISDIR(base.st_mode) or getattr(base, "st_file_attributes", 0) & SKIP or folder.resolve() != folder:
                     raise OSError
+                nested = folder not in (output, output.parent / "input")
                 for path in folder.iterdir():
-                    if not path.name.casefold().startswith("cosy_"):
+                    cosy = path.name.casefold().startswith("cosy_")
+                    supported = path.suffix[1:].lower() in MEDIA
+                    if not cosy and not gallery:
                         continue
                     try:
-                        info = regular(path)
+                        info = path.lstat()
                     except OSError:
                         errors += 1
                         continue
-                    if info is None:
+                    if getattr(info, "st_file_attributes", 0) & SKIP:
                         continue
-                    segment = references.get(path.name.casefold())
-                    rows.append(dict(name=path.name, kind=kind,
+                    if gallery and stat.S_ISDIR(info.st_mode):
+                        group = "archive" if path.name.casefold().startswith("cosy_review_") else kind
+                        folders.append((group, path))
+                        continue
+                    if not stat.S_ISREG(info.st_mode) or not (cosy or supported):
+                        continue
+                    segment = None if nested else references.get(path.name.casefold())
+                    row = dict(name=path.name, kind=kind, folder=folder.relative_to(output.parent).as_posix(),
+                                     nested=nested, cosy=cosy,
                                      size=info.st_size, date=datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(),
                                      referenced=segment is not None, marked=bool(segment and segment[0]),
-                                     error=bool(segment and segment[1])))
+                                     error=bool(segment and segment[1]))
+                    if previews is not None and info.st_nlink == 1 and info.st_ino and (supported or not path.suffix):
+                        row["preview"] = previews(path, info)
+                    rows.append(row)
             except OSError:
                 errors += 1
         return dict(items=rows, missing=missing, checked=checked, audit=totals,

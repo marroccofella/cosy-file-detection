@@ -9,7 +9,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from live_inventory import UID, live_inventory
+from live_inventory import UID, live_inventory, regular
 
 ASSETS = Path(__file__).resolve().parent
 OUTPUT = re.compile(r"cosy_" + UID + r"_\d+_\d+_?\.(?:png|jpe?g|webp|mp4|mov|webm|wav|flac|mp3)", re.I | re.ASCII)
@@ -23,13 +23,42 @@ class Inventory:
         self.root, self.logs = root.resolve(), logs.resolve()
         self.enabled = allow and os.name == "nt" and not str(self.root).startswith("\\\\")
         self.targets = {}
+        self.previews = {}
 
-    def scan(self):
+    def register(self, path, info):
+        token = secrets.token_hex(16)
+        self.previews[token] = (path, info)
+        return token
+
+    def media(self, token):
+        # Accept only an opaque scan ID. Never interpret browser data as a path.
+        if not isinstance(token, str) or token not in self.previews:
+            raise ValueError
+        path, snapshot = self.previews[token]
+        def valid(info):
+            return (info and info.st_nlink == 1 and os.path.samestat(snapshot, info)
+                    and info.st_mtime_ns == snapshot.st_mtime_ns and info.st_size == snapshot.st_size)
+        if not 0 < snapshot.st_size <= 128 * 1024 * 1024:
+            raise ValueError
+        if path.resolve(strict=True) != path or not valid(regular(path)):
+            raise ValueError
+        with path.open("rb") as stream:
+            if not valid(os.fstat(stream.fileno())):
+                raise ValueError
+            content = stream.read(snapshot.st_size)
+            if len(content) != snapshot.st_size or not valid(os.fstat(stream.fileno())):
+                raise ValueError
+            return content
+
+    def scan(self, gallery=False):
         self.targets.clear()
-        data = live_inventory(self.root / "output", self.logs)
+        self.previews.clear()
+        data = live_inventory(self.root / "output", self.logs, gallery, self.register if gallery else None)
         data["enabled"] = self.enabled
         for row in data["items"]:
-            if not row["referenced"]:
+            if row["nested"] or row["kind"] == "archive" or not row["cosy"]:
+                row["reason"] = "Browse only"
+            elif not row["referenced"]:
                 row["reason"] = "No log reference"
             elif row["error"]:
                 row["reason"] = "Error or interruption in segment"
@@ -84,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime == "application/octet-stream" else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -101,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
             html = html.replace("default-src 'none';", "default-src 'none'; connect-src 'self';")
             html = html.replace("</head>", '<script defer src="local.js"></script></head>')
             return self.reply(html.encode(), mime="text/html")
-        if name in ("site.css", "theme.css", "search.js", "site.js", "local.js"):
+        if name in ("site.css", "theme.css", "search.js", "site.js", "local.js", "gallery.js", "gallery.css"):
             mime = "text/css" if name.endswith(".css") else "text/javascript"
             return self.reply((ASSETS / name).read_bytes(), mime=mime)
         self.reply({}, 404)
@@ -109,6 +138,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if (not self.valid() or self.headers.get("Origin") != "http://" + self.server.host
                 or self.headers.get("Content-Type") != "application/json"):
+            # On Windows, closing with unread bytes can reset the connection
+            # before the client receives 403. Discard only bounded, framed bodies.
+            size = self.headers.get("Content-Length", "")
+            if (re.fullmatch(r"[0-9]{1,4}", size) and int(size) <= 2048
+                    and "Transfer-Encoding" not in self.headers):
+                self.rfile.read(int(size))
             return self.reply({}, 403)
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -117,6 +152,16 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if self.path == self.server.prefix + "scan" and payload == {}:
                 return self.reply(self.server.inventory.scan())
+            if self.path == self.server.prefix + "gallery" and payload == {}:
+                return self.reply(self.server.inventory.scan(gallery=True))
+            if self.path == self.server.prefix + "preview":
+                content = self.server.inventory.media(payload)
+                try:
+                    self.reply(content, mime="application/octet-stream")
+                except OSError:
+                    # A scrolled-away tile can disconnect mid-response.
+                    self.close_connection = True
+                return
             if self.path == self.server.prefix + "review":
                 return self.reply(self.server.inventory.review(payload))
         except (ValueError, RecursionError, OSError):
@@ -145,6 +190,7 @@ def main():
     parser.add_argument("--comfy-root", type=Path)
     parser.add_argument("--logs", type=Path)
     parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     if not args.comfy_root and not os.getenv("LOCALAPPDATA"):
         parser.error("Specify --comfy-root for your ComfyUI installation.")
@@ -155,7 +201,8 @@ def main():
     with Local(Inventory(root.absolute(), logs.absolute(), args.cleanup)) as server:
         url = "http://" + server.host + server.prefix
         print("Local session only. Keep this URL private. Press Ctrl+C to stop.\n" + url, flush=True)
-        webbrowser.open(url)
+        if not args.no_browser:
+            webbrowser.open(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

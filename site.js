@@ -32,44 +32,7 @@ function byteLabel(value) {
     return value.toLocaleString(undefined, { maximumFractionDigits: 2 }) + " " + units[exponent];
 }
 
-function paint() {
-    const pages = Math.max(1, Math.ceil(matches.length / pageSize));
-    page = Math.min(page, pages);
-    const visible = matches.slice((page - 1) * pageSize, page * pageSize);
-    el("match-count").textContent = matches.length.toLocaleString() + (matches.length === 1 ? " match" : " matches")
-        + " · " + byteLabel(matches.reduce((sum, row) => sum + row.size, 0));
-    el("empty").hidden = visible.length > 0;
-    el("empty").textContent = scanning ? "Scanning…" : hasInput ? "No files match the current filters." : "Choose a folder to start scanning.";
-    el("file-table").hidden = !visible.length;
-    el("pager").hidden = pages === 1;
-    el("page").textContent = page + " of " + pages;
-    el("prev").disabled = page <= 1;
-    el("next").disabled = page >= pages;
-
-    const result = document.createDocumentFragment();
-    for (const item of visible) {
-        const row = result.appendChild(document.createElement("tr"));
-        const title = row.insertCell();
-        title.textContent = item.name;
-        if (item.path !== item.name) {
-            const path = title.appendChild(document.createElement("small"));
-            path.className = "file-path";
-            path.textContent = item.path;
-        }
-        const evidence = row.insertCell();
-        evidence.textContent = item.worker ? (item.referenced ? "Log reference" : "Name only") : labels[item.evidence];
-        if (item.worker) {
-            const state = evidence.appendChild(document.createElement("small"));
-            state.className = "file-path";
-            state.textContent = (item.marked ? "100% marker · " : "") + (item.reason || "Review required");
-        }
-        if (item.id) window.workerCheckbox(item, title);
-        evidence.dataset.candidate = String(item.evidence !== "other");
-        row.insertCell().textContent = item.date || "—";
-        row.insertCell().textContent = byteLabel(item.size);
-    }
-    el("rows").replaceChildren(result);
-}
+function paint() { window.gallery.paint(); }
 
 function filter() {
     clearTimeout(searchDelay);
@@ -79,14 +42,18 @@ function filter() {
     const kind = el("kind").value;
     const since = el("since").value;
     matches = items.filter(item => wanted(item)
+        && (typeof window === "undefined" || !window.gallery || window.gallery.include(item))
         && (!since || item.date >= since)
         && (kind === "all" || item.kind === kind)
         && (evidence === "all" || evidence === item.evidence || (evidence === "cosy" && item.evidence !== "other")
-            || (evidence === "linked" && item.referenced) || (evidence === "unlinked" && item.worker && !item.referenced)));
+            || (evidence === "linked" && item.referenced) || (evidence === "unlinked" && item.worker && !item.referenced)
+            || (evidence === "error" && item.error) || (evidence === "eligible" && item.id)));
     const sorts = {
         recent: (a, b) => (b.modified ?? -Infinity) - (a.modified ?? -Infinity),
         name: (a, b) => nameOrder.compare(a.name, b.name),
         size: (a, b) => b.size - a.size,
+        small: (a, b) => a.size - b.size,
+        old: (a, b) => (a.modified ?? Infinity) - (b.modified ?? Infinity),
     };
     matches.sort(sorts[el("sort").value]);
     page = 1;
@@ -94,6 +61,7 @@ function filter() {
 }
 
 function resetFilters() {
+    if (typeof window !== "undefined") window.gallery?.reset();
     el("search").value = el("since").value = "";
     el("evidence").value = el("kind").value = "all";
     el("sort").value = "recent";
@@ -130,7 +98,7 @@ async function scan(files) {
             const end = Math.min(position + chunkSize, files.length);
             for (let i = position; i < end; i++) {
                 const item = CosySearch.detect(files[i]);
-                if (item) inventory.push(item);
+                if (item) inventory.push({...item, file: files[i]});
             }
             el("scan-status").textContent = "Scanning " + end.toLocaleString() + " of " + files.length.toLocaleString() + " files…";
             await new Promise(resolve => setTimeout(resolve, 0));
