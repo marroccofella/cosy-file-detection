@@ -1,5 +1,6 @@
 """Local delivery audit. No production API or credentials required."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,20 +18,66 @@ if os.name == "nt":
     import win_remove
 
 
+def read_evidence(source):
+    """Index operator-provided audit facts. Only the current output folder is ever hashed."""
+    if not source:
+        return {}
+    info = regular(source)
+    if not info or info.st_size > 16 * 1024 * 1024:
+        raise ValueError
+    records = json.loads(source.read_text(encoding="utf-8-sig"))
+    if not isinstance(records, list):
+        raise ValueError
+    result = {}
+    for record in records:
+        if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+            raise ValueError
+        path = Path(record["path"])
+        if (not path.is_absolute() or str(path).startswith(("\\\\", "//")) or type(record.get("size")) is not int
+                or not isinstance(record.get("sha256"), str) or not re.fullmatch("[a-f0-9]{64}", record["sha256"])
+                or type(record.get("remote")) is not bool or type(record.get("receipt")) is not bool):
+            raise ValueError
+        path = path.resolve()
+        if path in result:
+            raise ValueError
+        result[path] = record
+    return result
+
+
 class Inventory:
-    def __init__(self, root, logs, allow=False):
+    def __init__(self, root, logs, allow=False, evidence=None):
         # Resolve caller-selected roots once. Never follow redirects under them.
         self.root, self.logs = root.resolve(), logs.resolve()
         self.enabled = allow and os.name == "nt" and not str(self.root).startswith("\\\\")
         self.targets = {}
         self.previews = {}
+        self.audit_loaded = evidence is not None
+        self.evidence = read_evidence(evidence)
+
+    def provenance(self, row):
+        if row["nested"] or row["kind"] != "output":
+            return
+        path = self.root / "output" / row["name"]
+        record = self.evidence.get(path)
+        if not record or not record["remote"]:
+            return
+        row["auditHold"] = True
+        key = row.get("preview")
+        if row["size"] != record["size"] or key not in self.previews:
+            return
+        try:
+            actual = self.media(key, digest_only=True)
+        except (ValueError, OSError):
+            return
+        if actual == record["sha256"]:
+            row.update(remote=True, receipt=record["receipt"])
 
     def register(self, path, info):
         token = secrets.token_hex(16)
         self.previews[token] = (path, info)
         return token
 
-    def media(self, token):
+    def media(self, token, digest_only=False):
         # Accept only an opaque scan ID. Never interpret browser data as a path.
         if not isinstance(token, str) or token not in self.previews:
             raise ValueError
@@ -45,8 +92,21 @@ class Inventory:
         with path.open("rb") as stream:
             if not valid(os.fstat(stream.fileno())):
                 raise ValueError
-            content = stream.read(snapshot.st_size)
-            if len(content) != snapshot.st_size or not valid(os.fstat(stream.fileno())):
+            if digest_only:
+                remaining = snapshot.st_size
+                digest = hashlib.sha256()
+                while remaining:
+                    chunk = stream.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        raise ValueError
+                    digest.update(chunk)
+                    remaining -= len(chunk)
+                content = digest.hexdigest()
+            else:
+                content = stream.read(snapshot.st_size)
+                if len(content) != snapshot.st_size:
+                    raise ValueError
+            if not valid(os.fstat(stream.fileno())):
                 raise ValueError
             return content
 
@@ -55,8 +115,20 @@ class Inventory:
         self.previews.clear()
         data = live_inventory(self.root / "output", self.logs, gallery, self.register if gallery else None)
         data["enabled"] = self.enabled
+        data["hasAudit"] = self.audit_loaded
+        stats = dict(records=len(self.evidence), matched=0, mismatch=0)
         for row in data["items"]:
-            if row["nested"] or row["kind"] == "archive" or not row["cosy"]:
+            self.provenance(row)
+            if row.get("remote"):
+                stats["matched"] += 1
+            if row.get("auditHold") and not row.get("remote"):
+                stats["mismatch"] += 1
+                row["reason"] = "Audit mismatch · protected"
+            elif row.get("remote") and not row["receipt"]:
+                row["reason"] = "No receipt in audit · protected"
+            elif self.audit_loaded and not row.get("remote") and row["kind"] == "output" and row["cosy"]:
+                row["reason"] = "No verified requester · protected"
+            elif row["nested"] or row["kind"] == "archive" or not row["cosy"]:
                 row["reason"] = "Browse only"
             elif not row["referenced"]:
                 row["reason"] = "No log reference"
@@ -81,6 +153,8 @@ class Inventory:
                     self.targets[row["id"]] = (path, key)
             except OSError:
                 row["reason"] = "Locked, linked or unavailable"
+        stats["other"] = stats["records"] - stats["matched"] - stats["mismatch"]
+        data["auditStats"] = stats
         return data
 
     def review(self, ids):
@@ -189,6 +263,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--comfy-root", type=Path)
     parser.add_argument("--logs", type=Path)
+    parser.add_argument("--audit-file", type=Path, default=os.getenv("COSY_AUDIT_FILE") or None)
     parser.add_argument("--cleanup", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
@@ -198,7 +273,11 @@ def main():
     logs = args.logs or Path(os.getenv("APPDATA") or Path.home()) / "promptusai/logs/servers"
     if not root.is_dir() or not any((root / f).is_dir() for f in ("input", "output")):
         parser.error("ComfyUI folders unavailable. Specify --comfy-root or use index.html.")
-    with Local(Inventory(root.absolute(), logs.absolute(), args.cleanup)) as server:
+    try:
+        inventory = Inventory(root.absolute(), logs.absolute(), args.cleanup, args.audit_file)
+    except (OSError, ValueError):
+        parser.error("Cannot load installation or private audit. Check the local paths and evidence schema.")
+    with Local(inventory) as server:
         url = "http://" + server.host + server.prefix
         print("Local session only. Keep this URL private. Press Ctrl+C to stop.\n" + url, flush=True)
         if not args.no_browser:

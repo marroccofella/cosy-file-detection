@@ -22,7 +22,7 @@
 
     <header class="hero">
       <div>
-        <p class="kicker">Promptus · v2.1</p>
+        <p class="kicker">Promptus · v2.2</p>
         <h1>Media gallery</h1>
         <p class="intro">Choose a folder to explore images, video and audio. Previews stay on this device.</p>
         <div class="actions">
@@ -40,7 +40,25 @@
       <section id="audit" class="workarea" hidden>
         <div class="workhead"><h2>Delivery audit · local evidence</h2><button id="refresh">Rescan worker</button></div>
         <p id="markers" role="status"></p>
-        <p class="hint">Counts cover the log segments read. A progress marker can coexist with an error. Server storage, customer receipt and charges are unknown here.</p>
+        <p id="origin-info" class="hint"></p>
+        <details id="activity">
+          <summary>Worker log</summary>
+          <div class="modes">
+            <label>Attempts <select id="attempt-type">
+              <option value="all">All attempts</option><option value="error">Errors / interruptions</option>
+              <option value="mixed">Error and 100%</option><option value="drops">Progress dropped</option>
+              <option value="missing">No linked file</option><option value="linked">Linked files</option>
+              <option value="current">Current gallery results</option>
+            </select></label>
+            <span id="activity-count"></span>
+            <button id="log-prev">Earlier page</button><button id="log-next">Next page</button>
+          </div>
+          <div class="events"><table aria-label="Worker attempts">
+            <thead><tr><th>Start UTC</th><th>Queue prefix</th><th>Declared outputs</th><th>Progress</th><th>Events</th><th>Log line</th><th>Files</th></tr></thead>
+            <tbody id="activity-body"></tbody>
+          </table></div>
+          <p class="hint">A log reference links a filename to its queue in a worker segment. A missing link does not prove deletion. Progress does not establish storage, delivery or billing.</p>
+        </details>
         <p class="hint" id="policy"></p><p role="status" id="result"></p>
       </section>
       <div class="metrics">
@@ -52,8 +70,11 @@
         <div class="workhead">
           <nav id="sources" aria-label="Collection">
             <button data-group="all" aria-pressed="true">All files</button>
+            <button id="remote" data-group="remote" hidden>Remote user initiated</button>
+            <button id="worker-files" data-group="linked" hidden>Worker log matches</button>
             <button data-group="output">Cosy outputs</button>
             <button data-group="input">Cosy inputs</button>
+            <button data-group="scratch" id="scratch" hidden>Worker scratch</button>
             <button data-group="archive">Review archive</button>
             <button data-group="other">Non-Cosy</button>
           </nav>
@@ -65,7 +86,8 @@
             <input id="search" type="search" placeholder="Filename, folder, ext:png, date:2025…" autocomplete="off" spellcheck="false" aria-describedby="search-help">
           </label>
           <label>Evidence<select id="evidence">
-            <option value="all">All evidence</option><option value="cosy">Cosy candidates</option><option value="input">Input-style name</option><option value="queue">Queue-style name</option><option value="prefix">Prefix only</option><option value="other">Other media</option>
+            <option value="all" selected>All evidence</option><option value="cosy">Cosy candidates</option><option value="input">Input-style name</option><option value="queue">Queue-style name</option><option value="prefix">Prefix only</option><option value="other">Other media</option>
+            <option value="compact">Compact queue ID</option><option value="uuid">Hyphenated queue ID</option><option value="empty">Empty files</option>
           </select></label>
           <label>Media<select id="kind">
             <option value="all">All types</option><option value="image">Images</option><option value="video">Video</option><option value="audio">Audio</option><option value="unknown">Extensionless</option>
@@ -82,6 +104,7 @@
           <button id="privacy" aria-pressed="false">Hide thumbnails</button>
           <span id="search-help" class="hint">Try <code>ext:png</code> or <code>type:video</code></span>
         </div>
+        <button id="focused-run" hidden></button>
         <div id="selection-bar" hidden><span id="selection"></span><button id="clear">Clear</button><button id="review" disabled>Review deletion</button></div>
         <div id="viewport" role="region" tabindex="0" aria-label="Gallery results" hidden><div id="canvas"></div></div>
         <div id="empty" class="empty">Choose a folder to start scanning.</div>

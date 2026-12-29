@@ -1,4 +1,4 @@
-"""Metadata-only, shallow inventory. No media, prompts or paths leave the device."""
+"""Inventory and bounded CWorker event correlation. Raw log text stays out of the UI."""
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -9,7 +9,9 @@ import threading
 UID = r"(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})"
 PREFIX = r"^\s*\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z[ \t]+"
 START = re.compile(PREFIX + r"Job\.run: starting\s+(" + UID + r")(?![\w-])", re.I)
-DONE = re.compile(PREFIX + r"promptus_job\.update_progress: reporting progress=100\b")
+PROGRESS = re.compile(PREFIX + r"promptus_job\.update_progress: reporting progress=(\d{1,3})\b")
+OUTPUTS = re.compile(PREFIX + r"promptus_job\.update_outputs:\s*(\d{1,6})\b")
+OOM = re.compile(r"out.of.memory|outofmemoryerror|\bCUDA OOM\b", re.I)
 ERROR = re.compile(PREFIX + UID + r""": got Event\(type=['"]?execution_(error|interrupted)\b""", re.I)
 NAME = re.compile(r"(?<![\w.-])cosy_(" + UID + r")_\d+(?:_\d+_?|_file|_image)?(?:\.[a-z0-9]+)?(?![\w.-])", re.I)
 SKIP = stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_OFFLINE
@@ -23,7 +25,7 @@ def regular(path):
         return info
 
 
-def log_names(folder):
+def log_names(folder, attempts):
     found = {}
     totals = dict(starts=0, completedMarkers=0, errors=0, mixed=0)
     scanned = skipped = 0
@@ -41,30 +43,47 @@ def log_names(folder):
                 skipped += 1
                 continue
             uid = None
+            event = None
             names = set()
             failed = done = False
 
             def record():
+                if event is None:
+                    return
+                event["done"] = done
+                event["index"] = len(attempts)
+                attempts.append(event)
                 for name in names:
-                    prior = found.get(name, (True, False))
-                    found[name] = (done and prior[0], failed or prior[1])
+                    found.setdefault(name, []).append(event["index"])
 
-            for raw in bounded_lines(path, info.st_size):
+            for number, raw in enumerate(bounded_lines(path, info.st_size), 1):
                 line = raw.decode("utf-8", "replace")
                 if match := START.match(line):
                     record()
                     names.clear()
                     uid = match[1].lower()
+                    event = dict(start=line.split()[0], queue=uid[:10], log=path.name, line=number,
+                                 declared=0, error="", oom=False, last=None, drops=0, files=0)
                     failed = done = False
                     totals["starts"] += 1
-                elif uid and not failed and ERROR.match(line):
+                elif uid and (error := ERROR.match(line)):
+                    event["error"] = error[1].lower()
+                    event["oom"] |= bool(OOM.search(line))
+                    if not failed:
+                        totals["errors"] += 1
+                        totals["mixed"] += int(done)
                     failed = True
-                    totals["errors"] += 1
-                    totals["mixed"] += int(done)
-                elif uid and not done and DONE.match(line):
-                    done = True
-                    totals["completedMarkers"] += 1
-                    totals["mixed"] += int(failed)
+                elif uid and (decl := OUTPUTS.match(line)):
+                    event["declared"] += int(decl[1])
+                elif uid and (progress := PROGRESS.match(line)):
+                    value = int(progress[1])
+                    if value <= 100:
+                        event["drops"] += int(event["last"] is not None and value < event["last"])
+                        event["last"] = value
+                    if value == 100 and not done:
+                        done = True
+                        totals["completedMarkers"] += 1
+                        totals["mixed"] += int(failed)
                 if uid and "_" in line:
                     for name in NAME.finditer(line):
                         if name[1].lower() == uid:
@@ -87,12 +106,43 @@ def bounded_lines(path, remaining):
 
 
 MEDIA = set("png jpg jpeg webp gif bmp avif tif tiff mp4 m4v mov webm mkv avi wav mp3 flac ogg m4a aac opus".split())
+SCRATCH = re.compile(r"cosy_" + UID + r"_\d+(?:_(?:image|audio|file|sample))?", re.I | re.ASCII)
+
+
+def scratch_files(output, rows):
+    """Only metadata of direct, queue-shaped scratch files in a standard layout."""
+    root = output.parent
+    worker = root.parent.parent
+    if (root.name.lower(), root.parent.name.lower(), worker.name.lower()) != ("comfyui", "comfyui", "cosy"):
+        return 0
+    errors = 0
+    for folder in (worker, worker / "temp_output", root / "temp"):
+        try:
+            if not folder.exists():
+                continue
+            if folder.resolve() != folder or getattr(folder.lstat(), "st_file_attributes", 0) & SKIP:
+                continue
+            for path in folder.iterdir():
+                if not SCRATCH.fullmatch(path.name):
+                    continue
+                try:
+                    info = regular(path)
+                    if info:
+                        rows.append(dict(name=path.name, kind="scratch", folder=folder.name, nested=True, cosy=True,
+                                         size=info.st_size, date=datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(),
+                                         links=[], referenced=False, marked=False, error=False))
+                except OSError:
+                    errors += 1
+        except OSError:
+            errors += 1
+    return errors
 
 
 def live_inventory(output, log_folder=None, gallery=False, previews=None):
     logs = log_folder or Path(os.environ["APPDATA"]) / "promptusai/logs/servers"
     with scan_lock:
-        references, checked, skipped, totals = log_names(logs)
+        attempts = []
+        references, checked, skipped, totals = log_names(logs, attempts)
         rows = []
         errors = 0
         missing = []
@@ -127,16 +177,20 @@ def live_inventory(output, log_folder=None, gallery=False, previews=None):
                         continue
                     if not stat.S_ISREG(info.st_mode) or not (cosy or supported):
                         continue
-                    segment = None if nested else references.get(path.name.casefold())
+                    links = [] if nested else references.get(path.name.casefold(), [])
+                    for i in links:
+                        attempts[i]["files"] += 1
                     row = dict(name=path.name, kind=kind, folder=folder.relative_to(output.parent).as_posix(),
                                      nested=nested, cosy=cosy,
                                      size=info.st_size, date=datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(),
-                                     referenced=segment is not None, marked=bool(segment and segment[0]),
-                                     error=bool(segment and segment[1]))
+                                     links=links, referenced=bool(links), marked=bool(links) and all(attempts[i]["done"] for i in links),
+                                     error=any(attempts[i]["error"] for i in links))
                     if previews is not None and info.st_nlink == 1 and info.st_ino and (supported or not path.suffix):
                         row["preview"] = previews(path, info)
                     rows.append(row)
             except OSError:
                 errors += 1
-        return dict(items=rows, missing=missing, checked=checked, audit=totals,
+        if gallery:
+            errors += scratch_files(output, rows)
+        return dict(items=rows, attempts=attempts, missing=missing, checked=checked, audit=totals,
                     skipped=skipped, errors=errors, scanned=datetime.now(timezone.utc).isoformat())

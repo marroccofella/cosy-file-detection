@@ -47,7 +47,10 @@ function filter() {
         && (kind === "all" || item.kind === kind)
         && (evidence === "all" || evidence === item.evidence || (evidence === "cosy" && item.evidence !== "other")
             || (evidence === "linked" && item.referenced) || (evidence === "unlinked" && item.worker && !item.referenced)
-            || (evidence === "error" && item.error) || (evidence === "eligible" && item.id)));
+            || (evidence === "error" && item.error) || (evidence === "eligible" && item.id)
+            || (evidence === "compact" && /^cosy_[a-f0-9]{32}_/i.test(item.name))
+            || (evidence === "uuid" && /^cosy_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}_/i.test(item.name))
+            || (evidence === "empty" && !item.size)));
     const sorts = {
         recent: (a, b) => (b.modified ?? -Infinity) - (a.modified ?? -Infinity),
         name: (a, b) => nameOrder.compare(a.name, b.name),

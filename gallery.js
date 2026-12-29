@@ -22,7 +22,10 @@ window.gallery = (() => {
     }
     function include(item) {
         const age = Date.now() - item.modified;
-        return (group === "all" || group === classify(item)) && (!recent || (age >= 0 && age <= 172800000));
+        const selected = group === "remote" ? item.remote : group === "linked" ? item.referenced :
+            group === "all" || group === classify(item);
+        return selected && (!window.attemptFilter || window.attemptFilter(item))
+            && (!recent || (age >= 0 && age <= 172800000));
     }
     function sync() {
         for (const b of el("sources").children) pressed(b, b.dataset.group === group);
@@ -34,7 +37,7 @@ window.gallery = (() => {
         pressed(el("privacy"), privateMode);
         el("privacy").textContent = privateMode ? "Show thumbnails" : "Hide thumbnails";
     }
-    function reset() { group = "all"; recent = false; sync(); }
+    function reset() { group = "all"; recent = false; window.clearAttempt?.(); sync(); }
 
     async function media(item, signal) {
         if (item.size > 128 * 1024 * 1024) throw new Error("Large file");
@@ -77,6 +80,7 @@ window.gallery = (() => {
         }
     }
     function evidence(item) {
+        if (item.remote) return (item.error ? "Error · " : "") + "Remote · " + (item.receipt ? "receipt recorded" : "no receipt recorded");
         if (item.error) return "Error / interruption";
         if (item.referenced) return "Log reference" + (item.marked ? " · 100%" : "");
         return item.worker ? "Name only" : labels[item.evidence];
@@ -138,6 +142,7 @@ window.gallery = (() => {
         drain();
     }
     function paint() {
+        window.refreshLog?.();
         if (viewer.open) viewer.close();
         for (const index of live.keys()) discard(index);
         previous = "";
@@ -179,7 +184,8 @@ window.gallery = (() => {
         el("position").textContent = (index + 1) + " / " + matches.length;
         el("back").disabled = index === 0;
         el("forward").disabled = index === matches.length - 1;
-        el("caption").textContent = [item.path, item.date, byteLabel(item.size), evidence(item), item.reason].filter(Boolean).join(" · ");
+        el("caption").textContent = [item.path, item.date, byteLabel(item.size), evidence(item), item.reason,
+            window.logDescription?.(item)].filter(Boolean).join(" · ");
         if (!viewer.open) viewer.showModal();
         const stage = el("stage");
         stage.textContent = "Loading preview…";
@@ -212,7 +218,11 @@ window.gallery = (() => {
     el("close").onclick = () => viewer.close();
     el("back").onclick = () => open(active - 1);
     el("forward").onclick = () => open(active + 1);
-    for (const b of el("sources").children) b.onclick = () => { group = b.dataset.group; filter(); };
+    for (const b of el("sources").children) b.onclick = () => {
+        window.clearAttempt?.();
+        group = b.dataset.group;
+        filter();
+    };
     el("grid").onclick = () => { list = false; paint(); };
     el("list").onclick = () => { list = true; paint(); };
     el("paged").onclick = () => { paged = true; page = 1; paint(); };

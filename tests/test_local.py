@@ -174,6 +174,90 @@ class Audit(unittest.TestCase):
             assert.equal(el("viewer-title").textContent,"a");
         """], check=True, cwd=Path(__file__).resolve().parent.parent)
 
+    def test_attempt_links_and_unmatched_errors(self):
+        with self.log.open("a") as f:
+            f.write("\n" + STAMP + "promptus_job.update_outputs: 1\n")
+            f.write(STAMP + "promptus_job.update_progress: reporting progress=86\n")
+            f.write(STAMP + "Job.run: starting " + "c"*32 + "\n")
+            f.write(STAMP + JOB + ": got Event(type='execution_error', CUDA OOM)\n")
+        data = self.tool.scan(gallery=True)
+        first, other = data["attempts"]
+        self.assertEqual(data["items"][0]["links"], [first["index"]])
+        self.assertEqual((first["declared"], first["drops"], other["files"]), (1, 1, 0))
+        self.assertTrue(other["oom"])
+        self.assertNotIn("hidden-fixture", json.dumps(data))
+
+    def test_remote_filter_requires_verified_bytes(self):
+        import hashlib
+        self.success()
+        evidence = self.root / "test.json"
+        record = dict(path=str(self.path), remote=True, receipt=False, size=self.path.stat().st_size,
+                      sha256=hashlib.sha256(self.path.read_bytes()).hexdigest())
+        evidence.write_text(json.dumps([record]))
+        tool = Inventory(self.root, self.log.parent, True, evidence)
+        row = tool.scan(gallery=True)["items"][0]
+        self.assertTrue(row["remote"])
+        self.assertNotIn("id", row)
+        self.assertIn("No receipt in audit", row["reason"])
+        baseline = self.tool.scan(gallery=True)["items"][0]
+        self.assertFalse(baseline.get("remote"))
+        if os.name == "nt":
+            self.assertIn("id", baseline)
+        record["path"] = str(self.root / "input" / ".." / "output" / NAME)
+        evidence.write_text(json.dumps([record]))
+        alias = Inventory(self.root, self.log.parent, True, evidence).scan(True)["items"][0]
+        self.assertTrue(alias["remote"])
+        self.assertNotIn("id", alias)
+        self.path.write_bytes(b"x" * record["size"])
+        row = tool.scan(gallery=True)["items"][0]
+        self.assertFalse(row.get("remote"))
+        self.assertNotIn("id", row)
+
+    def test_scratch_is_metadata_only(self):
+        worker = self.root / "cosy"
+        app = worker / "comfyui" / "ComfyUI"
+        (app / "input").mkdir(parents=True)
+        (app / "output").mkdir()
+        (worker / ("cosy_" + JOB + "_1_audio")).touch()
+        (worker / "cosy_config").touch()
+        data = Inventory(app, self.log.parent, True).scan(True)
+        self.assertEqual(len(data["items"]), 1)
+        row = data["items"][0]
+        self.assertEqual(row["kind"], "scratch")
+        self.assertFalse("preview" in row or "id" in row)
+
+    @unittest.skipUnless(shutil.which("node"), "Node needed for worker filter test")
+    def test_worker_filters(self):
+        subprocess.run(["node", "-e", """
+            const fs=require("node:fs"), assert=require("node:assert/strict");
+            const nodes = new Map();
+            function el(id) {
+                if (!nodes.has(id)) nodes.set(id,{hidden:false, add(){}, children:[],
+                    replaceChildren(child){this.children=child.children;},
+                    appendChild(x){this.children.push(x);return x;},
+                    insertCell(){return el(Math.random());}});
+                return nodes.get(id);
+            }
+            const document={body:{classList:{add(){}}},querySelector:()=>({}),
+                createDocumentFragment:()=>el(Math.random()),createElement:()=>el(Math.random())};
+            const Option=class {}, window={}, matches=[{links:[0]}];
+            function filter(){} function resetFilters(){}
+            const source=fs.readFileSync("local.js","utf8").split("function selection()")[0];
+            eval(source + `
+                attempts=[{index:0,queue:"a",files:1,error:"error",done:true},{index:1,files:0}];
+                el("activity").open=true;
+                for (const value of ["mixed","current","missing"]) {
+                    el("attempt-type").value=value;window.refreshLog();
+                    assert.equal(el("activity-body").children.length,1);
+                }
+                focusRun(attempts[0]);
+                assert.ok(window.attemptFilter(matches[0]));
+                assert.ok(!window.attemptFilter({links:[]}));
+                attempts=[];
+                assert.match(window.logDescription(matches[0]),/no longer available/);
+            `);
+        """], check=True, cwd=Path(__file__).resolve().parent.parent)
+
     def test_loopback(self):
         with Local(self.tool) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)

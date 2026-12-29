@@ -20,6 +20,15 @@ h1 { font-size:32px; margin-right:6px; }
 #audit .hint { font-size:12px; }
 #result { color:var(--accent); }
 #markers { font:12px/1.5 var(--mono); }
+#activity { width:100%; min-width:0; }
+#activity summary { color:var(--accent); cursor:pointer; font-weight:650; }
+.events { overflow:auto; max-height:300px; border-top:1px solid var(--line); }
+.events th { position:sticky; top:0; background:var(--panel); z-index:1; }
+.events td:first-child { min-width:170px; }
+.events td { font:12px var(--mono); padding:5px 8px; }
+.events button { padding:4px 8px; color:var(--accent); }
+#focused-run { margin-bottom:10px; color:var(--accent); }
+#origin-info { width:100%; color:var(--text); }
 #sources,.modes { gap:5px; }
 .modes { margin:12px 0; }
 .modes .hint { margin-left:auto; }

@@ -1,6 +1,16 @@
 # ◆ Cosy File Detection
 
-Version 2.1 combines the media gallery, folder scanner, local delivery audit and optional Windows cleanup in one workspace. No sign-in, production database, analytics or external API is needed.
+Version 2.2 combines the media gallery, folder scanner, local delivery audit and optional Windows cleanup in one workspace. No sign-in, production database, analytics or external API is needed.
+
+## Worker log and requester evidence
+
+The local **Worker log** lists attempts even when no file survives. Filter by error, progress regression or current gallery results. **Show** opens linked files. The preview caption links back to the source log line and UTC start. Matching uses the full queue identifier and filename inside a start segment. Only the abbreviated identifier is displayed in the table. Rotated logs, missing lines or parallel jobs can leave gaps. Declared outputs, progress and errors are independent markers.
+
+**Remote user initiated** requires an operator-supplied trusted, private JSON array via `--audit-file` or the `COSY_AUDIT_FILE` environment variable. Keep this file outside the repository. Each record needs an absolute `path`, integer byte `size`, lowercase `sha256` and boolean `remote` and `receipt`. Use verified requester-versus-worker findings only. Source authenticity and freshness are the operator's responsibility. The app checks current top-level output bytes against the saved path, size and digest. Missing receipts and failed checks for remote records block deletion when that audit is loaded. This feature relies on the local snapshot, has a 128 MiB verification limit per file and makes no live server query. Without evidence, use **Worker log matches** for investigation only.
+
+With an audit loaded, the local server requires a positive remote match and a receipt before it can offer cleanup. This applies even when the audit is empty. Keep the audit file on a trusted local drive. Browser-only mode has no access to the audit or logs.
+
+**Worker scratch** is a metadata-only collection for queue-style files directly in the standard Cosy working folder, its temp_output directory and ComfyUI temp. They are included in the overall count, outside automatic requester attribution and cleanup. Their presence does not establish who supplied them.
 
 ## Media gallery
 
