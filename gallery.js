@@ -6,6 +6,12 @@ window.gallery = (() => {
     let group = "all", list = false, paged = false, recent = false, privateMode = false;
     let begin = 0, end = 0, columns = 1, height = 0, previous = "";
     let queue = [], running = 0, active = 0, previewURL, request;
+    const workerOutput = item => item.group === "output" && item.referenced;
+    const nexusLabels = new Map([
+        ["candidate-receipt", "Nexus candidate · receipt recorded"],
+        ["candidate-no-receipt", "Nexus candidate · receipt field blank"],
+        ["no-candidate", "Nexus · no matching report candidate"]
+    ]);
     const live = new Map();
     const pressed = (button, value) => button.setAttribute("aria-pressed", String(value));
     const make = (tag, cls, text) => {
@@ -22,7 +28,7 @@ window.gallery = (() => {
     }
     function include(item) {
         const age = Date.now() - item.modified;
-        const selected = group === "remote" ? item.remote : group === "linked" ? item.referenced :
+        const selected = group === "remote" ? item.remote || workerOutput(item) : group === "linked" ? item.referenced :
             group === "all" || group === classify(item);
         return selected && (!window.attemptFilter || window.attemptFilter(item))
             && (!recent || (age >= 0 && age <= 172800000));
@@ -80,7 +86,9 @@ window.gallery = (() => {
         }
     }
     function evidence(item) {
-        if (item.remote) return (item.error ? "Error · " : "") + "Remote · " + (item.receipt ? "receipt recorded" : "no receipt recorded");
+        const markers = (item.marked ? " · 100%" : "") + (item.error ? " · Error" : "");
+        if (item.remote) return "Remote · " + (item.receipt ? "receipt recorded" : "no receipt recorded") + markers;
+        if (workerOutput(item)) return "Worker output · requester unverified" + markers;
         if (item.error) return "Error / interruption";
         if (item.referenced) return "Log reference" + (item.marked ? " · 100%" : "");
         return item.worker ? "Name only" : labels[item.evidence];
@@ -102,6 +110,7 @@ window.gallery = (() => {
         title.onclick = button.onclick;
         info.append(title, make("div","facts", (item.date || "Undated") + " · " + byteLabel(item.size)),
             make("div",item.error ? "flag error" : "flag",evidence(item)));
+        if (nexusLabels.has(item.nexusComparison)) info.append(make("div","flag",nexusLabels.get(item.nexusComparison)));
         if (item.reason) info.append(make("div","facts",item.reason));
         node.append(button, info);
         if (item.id) window.workerCheckbox(item, node);
@@ -151,15 +160,19 @@ window.gallery = (() => {
         page = Math.min(page, pages);
         begin = paged ? (page - 1) * pageSize : 0;
         end = paged ? Math.min(matches.length, begin + pageSize) : matches.length;
-        el("match-count").textContent = matches.length.toLocaleString() + " files · " +
-            byteLabel(matches.reduce((sum, item) => sum + item.size, 0));
+        const countLabel = matches.length.toLocaleString() + (matches.length === 1 ? " file" : " files");
+        const verified = group === "remote" ? matches.filter(item => item.remote).length : 0;
+        el("match-count").textContent = countLabel + " · " +
+            byteLabel(matches.reduce((sum, item) => sum + item.size, 0)) + (group === "remote" ?
+                " · " + verified.toLocaleString() + " verified · " + (matches.length - verified).toLocaleString() + " requester unverified" : "");
         el("pager").hidden = !paged || pages === 1;
         el("prev").disabled = page <= 1;
         el("next").disabled = page >= pages;
         el("page").textContent = page + " of " + pages;
         el("empty").hidden = !!matches.length;
         el("empty").textContent = scanning ? "Scanning…" : hasInput ?
-            "No files in this view. Try another collection or reset your filters." : "Choose a folder to begin.";
+            (group === "remote" ? "No verified remote files or worker-linked outputs match these filters." :
+                "No files in this view. Try another collection or reset your filters.") : "Choose a folder to begin.";
         view.hidden = !matches.length;
         view.classList.toggle("list", list);
         view.scrollTop = 0;
@@ -185,7 +198,8 @@ window.gallery = (() => {
         el("back").disabled = index === 0;
         el("forward").disabled = index === matches.length - 1;
         el("caption").textContent = [item.path, item.date, byteLabel(item.size), evidence(item), item.reason,
-            window.logDescription?.(item)].filter(Boolean).join(" · ");
+            window.logDescription?.(item), nexusLabels.get(item.nexusComparison), item.nexusComparison ?
+                "Exact Nexus output link and requester charges unverified" : ""].filter(Boolean).join(" · ");
         if (!viewer.open) viewer.showModal();
         const stage = el("stage");
         stage.textContent = "Loading preview…";
@@ -231,5 +245,5 @@ window.gallery = (() => {
     el("privacy").onclick = () => { privateMode = !privateMode; paint(); };
     view.addEventListener("scroll", render, {passive:true});
     new ResizeObserver(render).observe(view);
-    return {include, paint, reset};
+    return {include, paint, reset, isWorkerOutput: workerOutput};
 })();

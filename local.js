@@ -69,6 +69,9 @@ el("evidence").add(new Option("Log reference", "linked"));
 el("evidence").add(new Option("Name only", "unlinked"));
 el("evidence").add(new Option("Error or interruption", "error"));
 el("evidence").add(new Option("Eligible for review", "eligible"));
+el("evidence").add(new Option("Verified remote requester", "verified-remote"));
+el("evidence").add(new Option("Worker output · requester unverified", "unverified-requester"));
+el("evidence").add(new Option("Nexus comparison · reviewed", "nexus-reviewed"));
 el("clear").onclick = () => {
     window.clearWorkerSelection();
     for (const box of el("canvas").querySelectorAll("input:checked")) box.checked = false;
@@ -136,16 +139,18 @@ async function refresh(ids = []) {
             return file && {...file, worker: row.cosy, referenced: row.referenced, id: row.id, preview: row.preview,
                 group: row.kind === "archive" ? "archive" : row.cosy ? row.kind : "other",
                 remote: row.remote, receipt: row.receipt, links: row.links, nested: row.nested,
+                nexusComparison: row.nexusComparison,
                 marked: row.marked, error: row.error, reason: row.reason};
         }).filter(Boolean);
         const remote = rows.filter(row => row.remote);
         el("origin-info").textContent = (data.hasAudit ?
             remote.length + " remote files matched by path, size and SHA-256 · " +
             remote.filter(row => !row.receipt).length + " without a receipt in the saved audit · " +
+            data.auditStats.compared + " Nexus comparisons linked to local files · " +
             data.auditStats.records + " audit records, " + data.auditStats.mismatch + " unverified and " +
             data.auditStats.other + " other or absent paths. " :
             "No private requester audit loaded. Remote attribution unavailable. ") +
-            "A filename or log match alone cannot identify a remote requester.";
+            "Remote jobs also shows worker-linked outputs awaiting verification. Only audited evidence identifies the requester.";
         show(rows, (data.missing.length ? "Missing " + data.missing.join(", ") + " · " : "") +
             data.errors + " folder/file errors · " + (data.items.length - rows.length) + " unsupported · " +
             rows.filter(row => row.referenced).length + " matching log names.");

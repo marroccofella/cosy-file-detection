@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from live_inventory import UID, live_inventory, regular
 
 ASSETS = Path(__file__).resolve().parent
+NEXUS_COMPARISON = {"candidate-receipt", "candidate-no-receipt", "no-candidate"}
 OUTPUT = re.compile(r"cosy_" + UID + r"_\d+_\d+_?\.(?:png|jpe?g|webp|mp4|mov|webm|wav|flac|mp3)", re.I | re.ASCII)
 if os.name == "nt":
     import win_remove
@@ -37,6 +38,9 @@ def read_evidence(source):
                 or not isinstance(record.get("sha256"), str) or not re.fullmatch("[a-f0-9]{64}", record["sha256"])
                 or type(record.get("remote")) is not bool or type(record.get("receipt")) is not bool):
             raise ValueError
+        comparison = record.get("nexusComparison")
+        if comparison is not None and (not isinstance(comparison, str) or comparison not in NEXUS_COMPARISON):
+            raise ValueError
         path = path.resolve()
         if path in result:
             raise ValueError
@@ -59,7 +63,7 @@ class Inventory:
             return
         path = self.root / "output" / row["name"]
         record = self.evidence.get(path)
-        if not record or not record["remote"]:
+        if not record or not (record["remote"] or record.get("nexusComparison")):
             return
         row["auditHold"] = True
         key = row.get("preview")
@@ -69,8 +73,12 @@ class Inventory:
             actual = self.media(key, digest_only=True)
         except (ValueError, OSError):
             return
-        if actual == record["sha256"]:
+        if actual != record["sha256"]:
+            return
+        if record["remote"]:
             row.update(remote=True, receipt=record["receipt"])
+        if record.get("nexusComparison"):
+            row["nexusComparison"] = record["nexusComparison"]
 
     def register(self, path, info):
         token = secrets.token_hex(16)
@@ -116,13 +124,19 @@ class Inventory:
         data = live_inventory(self.root / "output", self.logs, gallery, self.register if gallery else None)
         data["enabled"] = self.enabled
         data["hasAudit"] = self.audit_loaded
-        stats = dict(records=len(self.evidence), matched=0, mismatch=0)
+        stats = dict(records=len(self.evidence), matched=0, compared=0, mismatch=0, other=len(self.evidence))
         for row in data["items"]:
             self.provenance(row)
             if row.get("remote"):
                 stats["matched"] += 1
-            if row.get("auditHold") and not row.get("remote"):
+            if row.get("nexusComparison"):
+                stats["compared"] += 1
+            if row.get("remote") or row.get("nexusComparison"):
+                stats["other"] -= 1
+            # A comparison alone never establishes a remote requester or permits deletion.
+            if row.get("auditHold") and not (row.get("remote") or row.get("nexusComparison")):
                 stats["mismatch"] += 1
+                stats["other"] -= 1
                 row["reason"] = "Audit mismatch · protected"
             elif row.get("remote") and not row["receipt"]:
                 row["reason"] = "No receipt in audit · protected"
@@ -153,7 +167,6 @@ class Inventory:
                     self.targets[row["id"]] = (path, key)
             except OSError:
                 row["reason"] = "Locked, linked or unavailable"
-        stats["other"] = stats["records"] - stats["matched"] - stats["mismatch"]
         data["auditStats"] = stats
         return data
 

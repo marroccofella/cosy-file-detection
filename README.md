@@ -1,6 +1,6 @@
 # ◆ Cosy File Detection
 
-Version 2.2 combines the media gallery, folder scanner, local delivery audit and optional Windows cleanup in one workspace. No sign-in, production database, analytics or external API is needed.
+Version 2.3 combines the media gallery, folder scanner, local delivery audit and optional Windows cleanup in one workspace. No sign-in, production database, analytics or external API is needed.
 
 ## Worker log and requester evidence
 
@@ -11,6 +11,10 @@ The local **Worker log** lists attempts even when no file survives. Filter by er
 With an audit loaded, the local server requires a positive remote match and a receipt before it can offer cleanup. This applies even when the audit is empty. Keep the audit file on a trusted local drive. Browser-only mode has no access to the audit or logs.
 
 **Worker scratch** is a metadata-only collection for queue-style files directly in the standard Cosy working folder, its temp_output directory and ComfyUI temp. They are included in the overall count, outside automatic requester attribution and cleanup. Their presence does not establish who supplied them.
+
+**Remote jobs** includes verified remote files and worker-linked outputs whose requester still needs verification. Use **Verified remote requester** in the Evidence menu for confirmed remote files only.
+
+Local evidence can include an optional `nexusComparison` value of `candidate-receipt`, `candidate-no-receipt`, or `no-candidate`. Use **Nexus comparison · reviewed** to see that batch. A comparison is displayed only after the current local file matches the saved digest. Candidate evidence does not grant verified requester status or cleanup eligibility.
 
 ## Media gallery
 

@@ -48,6 +48,9 @@ function filter() {
         && (evidence === "all" || evidence === item.evidence || (evidence === "cosy" && item.evidence !== "other")
             || (evidence === "linked" && item.referenced) || (evidence === "unlinked" && item.worker && !item.referenced)
             || (evidence === "error" && item.error) || (evidence === "eligible" && item.id)
+            || (evidence === "verified-remote" && item.remote)
+            || (evidence === "nexus-reviewed" && item.nexusComparison)
+            || (evidence === "unverified-requester" && window.gallery.isWorkerOutput(item) && !item.remote)
             || (evidence === "compact" && /^cosy_[a-f0-9]{32}_/i.test(item.name))
             || (evidence === "uuid" && /^cosy_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}_/i.test(item.name))
             || (evidence === "empty" && !item.size)));

@@ -258,6 +258,33 @@ class Audit(unittest.TestCase):
             `);
         """], check=True, cwd=Path(__file__).resolve().parent.parent)
 
+    def test_nexus_candidates_cannot_grant_remote_status_or_deletion(self):
+        import hashlib
+        self.success()
+        evidence = self.root / "test.json"
+        record = dict(path=str(self.path), size=self.path.stat().st_size,
+                      sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(), remote=False, receipt=False)
+        for status in ("candidate-receipt", "candidate-no-receipt", "no-candidate"):
+            with self.subTest(status=status):
+                evidence.write_text(json.dumps([dict(record, nexusComparison=status)]))
+                tool = Inventory(self.root, self.log.parent, True, evidence)
+                data = tool.scan(gallery=True)
+                row = data["items"][0]
+                self.assertEqual(row["nexusComparison"], status)
+                self.assertEqual(data["auditStats"], dict(records=1, matched=0, compared=1, mismatch=0, other=0))
+                self.assertNotIn("remote", row)
+                self.assertNotIn("receipt", row)
+                self.assertNotIn("id", row)
+                self.assertIn("protected", row["reason"])
+        for invalid in ("confirmed", ["candidate-receipt"]):
+            evidence.write_text(json.dumps([dict(record, nexusComparison=invalid)]))
+            with self.assertRaises(ValueError):
+                Inventory(self.root, self.log.parent, True, evidence)
+        self.path.write_bytes(b"x" * self.path.stat().st_size)
+        data = tool.scan(gallery=True)
+        self.assertNotIn("nexusComparison", data["items"][0])
+        self.assertEqual(data["auditStats"], dict(records=1, matched=0, compared=0, mismatch=1, other=0))
+
     def test_loopback(self):
         with Local(self.tool) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
